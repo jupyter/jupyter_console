@@ -4,7 +4,6 @@ from __future__ import print_function
 import asyncio
 import base64
 import errno
-import inspect
 import os
 import signal
 import subprocess
@@ -320,7 +319,6 @@ class ZMQTerminalInteractiveShell(SingletonConfigurable):
     client = Instance("jupyter_client.KernelClient", allow_none=True)
 
     def _client_changed(self, name, old, new):
-        assert inspect.iscoroutinefunction(new.shell_channel.get_msg), new.shell_channel
         self.session_id = new.session.session
     session_id = Unicode()
 
@@ -429,7 +427,12 @@ class ZMQTerminalInteractiveShell(SingletonConfigurable):
                     raise RuntimeError("Kernel didn't respond to kernel_info_request") from e
             else:
                 if reply['parent_header'].get('msg_id') == msg_id:
-                    self.kernel_info = reply['content']
+                    content = reply['content']
+                    if reply.get('msg_type') == 'error' or content.get('status') == 'error':
+                        reason = (content.get('evalue') or '\n'.join(content.get('traceback', []))
+                                  or content.get('ename') or 'unknown error')
+                        raise RuntimeError(f"Kernel info request failed: {reason}")
+                    self.kernel_info = content
                     return
 
     def show_banner(self):
